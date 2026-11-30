@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpSession;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -69,6 +70,21 @@ public class ApplicationController {
         Long id = applicationService.create(
                 user, request.getProjectId(), request.getPurpose(), request.getRequestedAmount());
         return Result.ok(id);
+    }
+
+    /**
+     * 修改草稿：PUT /api/applications/{id}
+     * Body: {"purpose":"买硬盘（改）","requestedAmount":150.00}
+     *
+     * 只能改本人草稿的用途与金额；不改所属项目、申请人，也不动经费。
+     */
+    @PutMapping("/{id}")
+    public Result<Void> updateDraft(@PathVariable Long id,
+                                    @RequestBody UpdateDraftRequest request,
+                                    HttpSession session) {
+        CurrentUser user = SessionUtils.requireUser(session);
+        applicationService.updateDraft(id, user, request.getPurpose(), request.getRequestedAmount());
+        return Result.ok();
     }
 
     /** 提交申请 */

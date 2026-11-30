@@ -118,6 +118,43 @@ public class ApplicationService {
     }
 
     // ============================================================
+    // 修改草稿：只改用途与申请金额，不动经费
+    // 谁可以：申请人本人，且状态必须是草稿
+    // ============================================================
+    @Transactional
+    public void updateDraft(Long applicationId, CurrentUser user,
+                            String purpose, java.math.BigDecimal requestedAmount) {
+
+        FundApplication app = requireApplication(applicationId);
+
+        // ① 身份：只能改自己的
+        if (!app.getApplicantId().equals(user.getId())) {
+            throw new BizException(403, "只能修改自己发起的申请");
+        }
+        // ② 状态：只有草稿能改（需求第 34 行：提交后不能直接改原金额、用途）
+        if (app.getStatus() != ApplicationStatus.DRAFT) {
+            throw new BizException("只有草稿可以修改；已提交的申请不能直接改金额或用途");
+        }
+        // ③ 用途
+        if (purpose == null || purpose.trim().isEmpty()) {
+            throw new BizException("用途不能为空");
+        }
+        // ④ 金额
+        if (requestedAmount == null || requestedAmount.compareTo(java.math.BigDecimal.ZERO) <= 0) {
+            throw new BizException("申请金额必须大于 0");
+        }
+        if (requestedAmount.scale() > 2) {
+            throw new BizException("申请金额最多两位小数");
+        }
+
+        int rows = applicationMapper.updateDraft(applicationId, purpose.trim(), requestedAmount);
+        if (rows == 0) {
+            // 极少见：判断与更新之间状态被别处改了
+            throw new BizException("申请状态已变化，请刷新后重试");
+        }
+    }
+
+    // ============================================================
     // 提交：草稿 → 待审批，冻结经费
     // 谁可以：申请人本人
     // ============================================================
