@@ -7,6 +7,22 @@
         <span class="title">校园经费管理系统</span>
       </div>
       <div class="user-area">
+        <!-- 项目切换：一个成员可能属于多个项目，数据按项目隔离 -->
+        <el-select
+          v-if="!isAdmin"
+          v-model="currentProjectId"
+          size="small"
+          style="width: 180px"
+          @change="onProjectChange"
+        >
+          <el-option
+            v-for="p in projects"
+            :key="p.id"
+            :label="p.name"
+            :value="p.id"
+          />
+        </el-select>
+
         <el-tag :type="roleTagType" effect="dark" size="small">{{ roleText }}</el-tag>
         <span class="username">{{ user?.displayName }}</span>
         <el-button link type="primary" @click="handleLogout">登出</el-button>
@@ -14,6 +30,18 @@
     </header>
 
     <main class="content">
+      <!-- ===== 管理员视图：只有基础配置，没有业务数据 ===== -->
+      <el-card v-if="isAdmin" class="admin-card">
+        <h3 class="admin-title">基础配置</h3>
+        <p class="admin-tip">
+          按需求第 47 行，管理员<strong>不自动拥有业务查看、审批或结算权限</strong>，
+          因此这里看不到经费与申请数据。管理员只负责准备账号。
+        </p>
+        <el-button type="primary" @click="openCreateMember">新建账号</el-button>
+      </el-card>
+
+      <!-- ===== 业务视图 ===== -->
+      <template v-if="!isAdmin">
       <!-- ===== 经费看板 ===== -->
       <section class="cards">
         <el-card shadow="hover" class="card">
@@ -173,6 +201,50 @@
         * 页面上的按钮是否显示，只影响操作体验；真正的权限校验在后端 Service 中。
         即使手动调用接口，越权操作也会被拒绝并返回 403。
       </p>
+      </template>
+
+      <!-- ===== 管理员：新建账号对话框 ===== -->
+      <el-dialog v-model="memberVisible" title="新建账号" width="480px">
+        <el-form :model="memberForm" label-width="90px">
+          <el-form-item label="用户名">
+            <el-input v-model="memberForm.username" placeholder="字母开头，3~20 位" />
+          </el-form-item>
+          <el-form-item label="姓名">
+            <el-input v-model="memberForm.displayName" placeholder="例如：张三" />
+          </el-form-item>
+          <el-form-item label="初始密码">
+            <el-input v-model="memberForm.password" placeholder="至少 6 位" show-password />
+          </el-form-item>
+          <el-form-item label="角色">
+            <el-select v-model="memberForm.role" style="width: 100%">
+              <el-option label="成员（MEMBER）" value="MEMBER" />
+              <el-option label="老师（TEACHER）" value="TEACHER" />
+              <el-option label="财务（FINANCE）" value="FINANCE" />
+              <el-option label="管理员（ADMIN）" value="ADMIN" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="加入项目">
+            <el-select v-model="memberForm.projectId" style="width: 100%">
+              <el-option
+                v-for="p in projects"
+                :key="p.id"
+                :label="p.name"
+                :value="p.id"
+              />
+            </el-select>
+          </el-form-item>
+        </el-form>
+        <p class="dialog-tip">
+          新账号会同时加入所选项目，否则登录后看不到任何数据。
+          密码以 BCrypt 哈希存入数据库，不会保存明文。
+        </p>
+        <template #footer>
+          <el-button @click="memberVisible = false">取消</el-button>
+          <el-button type="primary" :loading="memberCreating" @click="handleCreateMember">
+            创建
+          </el-button>
+        </template>
+      </el-dialog>
     </main>
   </div>
 </template>
@@ -183,7 +255,8 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 import { logout } from '../api/auth'
-import { getProject } from '../api/project'
+import { getProject, listProjects } from '../api/project'
+import { createMember } from '../api/admin'
 import {
   listApplications,
   createApplication,
@@ -201,6 +274,21 @@ const user = ref(JSON.parse(localStorage.getItem('loginUser') || 'null'))
 const project = ref({})
 const applications = ref([])
 const loading = ref(false)
+
+/** 项目列表与当前项目 */
+const projects = ref([])
+const currentProjectId = ref(null)
+
+/** 管理员建账号 */
+const memberVisible = ref(false)
+const memberCreating = ref(false)
+const memberForm = ref({
+  username: '',
+  displayName: '',
+  password: '',
+  role: 'MEMBER',
+  projectId: null
+})
 
 /** 新建 / 编辑草稿对话框；editingId 为 null 表示新建 */
 const createVisible = ref(false)
@@ -247,7 +335,7 @@ async function handleCreate() {
       ElMessage.success(`申请单 #${editingId.value} 已保存`)
     } else {
       const newId = await createApplication({
-        projectId: PROJECT_ID,
+        projectId: currentProjectId.value,
         purpose,
         requestedAmount: Number(amount)
       })
@@ -261,9 +349,6 @@ async function handleCreate() {
     creating.value = false
   }
 }
-
-/** 本演示固定操作 1 号项目 */
-const PROJECT_ID = 1
 
 // ===== 金额与状态显示 =====
 
@@ -319,6 +404,57 @@ const balanced = computed(
 
 const isSelf = (row) => row.applicantId === user.value?.id
 const role = computed(() => user.value?.role)
+const isAdmin = computed(() => role.value === 'ADMIN')
+
+// ===== 管理员：建账号 =====
+
+function openCreateMember() {
+  memberForm.value = {
+    username: '',
+    displayName: '',
+    password: '',
+    role: 'MEMBER',
+    projectId: currentProjectId.value ?? projects.value[0]?.id ?? null
+  }
+  memberVisible.value = true
+}
+
+async function handleCreateMember() {
+  const f = memberForm.value
+  if (!f.username?.trim()) {
+    ElMessage.warning('请填写用户名')
+    return
+  }
+  if (!f.displayName?.trim()) {
+    ElMessage.warning('请填写姓名')
+    return
+  }
+  if (!f.password || f.password.length < 6) {
+    ElMessage.warning('密码至少 6 位')
+    return
+  }
+  if (!f.projectId) {
+    ElMessage.warning('请选择要加入的项目')
+    return
+  }
+
+  memberCreating.value = true
+  try {
+    const newId = await createMember({
+      username: f.username.trim(),
+      displayName: f.displayName.trim(),
+      password: f.password,
+      role: f.role,
+      projectId: f.projectId
+    })
+    ElMessage.success(`已创建账号 #${newId}，可以用 ${f.username} 登录了`)
+    memberVisible.value = false
+  } catch (e) {
+    // 错误提示由拦截器统一处理
+  } finally {
+    memberCreating.value = false
+  }
+}
 
 const canSubmit = (row) => row.status === 'DRAFT' && isSelf(row)
 const canCancel = (row) =>
@@ -332,21 +468,45 @@ const hasAnyAction = (row) =>
 
 // ===== 数据加载 =====
 
+async function loadProjects() {
+  projects.value = (await listProjects()) || []
+  if (currentProjectId.value == null && projects.value.length > 0) {
+    currentProjectId.value = projects.value[0].id
+  }
+}
+
 async function loadProject() {
-  project.value = (await getProject(PROJECT_ID)) || {}
+  if (currentProjectId.value == null) return
+  project.value = (await getProject(currentProjectId.value)) || {}
 }
 
 async function loadApplications() {
-  applications.value = (await listApplications(PROJECT_ID)) || []
+  if (currentProjectId.value == null) return
+  applications.value = (await listApplications(currentProjectId.value)) || []
 }
 
+/**
+ * 管理员不请求业务数据（他不在项目里，请求会被 403），
+ * 只加载项目列表，供建账号时选择项目。
+ */
 async function loadAll() {
   loading.value = true
   try {
+    if (isAdmin.value) {
+      await loadProjects()
+      return
+    }
+    await loadProjects()
     await Promise.all([loadProject(), loadApplications()])
   } finally {
     loading.value = false
   }
+}
+
+/** 切换项目后重新加载该项目的经费与申请 */
+async function onProjectChange() {
+  applications.value = []
+  await loadAll()
 }
 
 // ===== 五个操作 =====

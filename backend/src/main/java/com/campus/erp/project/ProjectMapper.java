@@ -1,5 +1,6 @@
 package com.campus.erp.project;
 
+import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
@@ -110,4 +111,11 @@ public interface ProjectMapper {
             """)
     int countAvailableApprovers(@Param("projectId") Long projectId,
                                 @Param("applicantId") Long applicantId);
+
+    /** 把成员加入项目（管理员建账号时调用） */
+    @Insert("""
+            INSERT INTO project_member (project_id, member_id)
+            VALUES (#{projectId}, #{memberId})
+            """)
+    int addMember(@Param("projectId") Long projectId, @Param("memberId") Long memberId);
 }
