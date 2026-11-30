@@ -17,6 +17,12 @@ export const getApplication = (id) => request.get(`/applications/${id}`)
 export const createApplication = (data) => request.post('/applications', data)
 
 /**
+ * 修改草稿：只能改本人草稿的用途与金额。
+ * data: { purpose, requestedAmount }
+ */
+export const updateApplication = (id, data) => request.put(`/applications/${id}`, data)
+
+/**
  * 五个业务操作。
  *
  * 注意两点：

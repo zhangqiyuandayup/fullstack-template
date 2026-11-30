@@ -93,4 +93,21 @@ public interface ApplicationMapper {
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insert(FundApplication application);
+
+    /**
+     * 修改草稿：只改用途与申请金额。
+     *
+     * 不改 project_id、applicant_id、status，也不碰 project 表（草稿不占钱）。
+     * 状态条件写进 SQL，防止并发下把刚提交的单子改掉。
+     */
+    @Update("""
+            UPDATE fund_application
+            SET purpose          = #{purpose},
+                requested_amount = #{requestedAmount}
+            WHERE id = #{id}
+              AND status = 'DRAFT'
+            """)
+    int updateDraft(@Param("id") Long id,
+                    @Param("purpose") String purpose,
+                    @Param("requestedAmount") BigDecimal requestedAmount);
 }

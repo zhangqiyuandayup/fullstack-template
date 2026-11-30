@@ -86,8 +86,14 @@
             </template>
           </el-table-column>
 
-          <el-table-column label="操作" min-width="230">
+          <el-table-column label="操作" min-width="280">
             <template #default="{ row }">
+              <el-button
+                v-if="canSubmit(row)"
+                size="small"
+                @click="openEdit(row)"
+              >编辑</el-button>
+
               <el-button
                 v-if="canSubmit(row)"
                 size="small"
@@ -133,8 +139,8 @@
         </div>
       </el-card>
 
-      <!-- ===== 新建申请对话框 ===== -->
-      <el-dialog v-model="createVisible" title="新建申请" width="460px">
+      <!-- ===== 新建 / 编辑草稿对话框 ===== -->
+      <el-dialog v-model="createVisible" :title="editingId ? '编辑草稿' : '新建申请'" width="460px">
         <el-form :model="createForm" label-width="80px">
           <el-form-item label="用途">
             <el-input
@@ -151,11 +157,14 @@
           </el-form-item>
         </el-form>
         <p class="dialog-tip">
-          新建的是<strong>草稿</strong>，此时不占用经费；点"提交"后才从可用转入冻结。
+          草稿<strong>不占用经费</strong>；点"提交"后才从可用转入冻结。
+          <span v-if="editingId">提交后就不能再改用途和金额了。</span>
         </p>
         <template #footer>
           <el-button @click="createVisible = false">取消</el-button>
-          <el-button type="primary" :loading="creating" @click="handleCreate">创建</el-button>
+          <el-button type="primary" :loading="creating" @click="handleCreate">
+            {{ editingId ? '保存' : '创建' }}
+          </el-button>
         </template>
       </el-dialog>
 
@@ -178,6 +187,7 @@ import { getProject } from '../api/project'
 import {
   listApplications,
   createApplication,
+  updateApplication,
   submitApplication,
   approveApplication,
   rejectApplication,
@@ -192,13 +202,24 @@ const project = ref({})
 const applications = ref([])
 const loading = ref(false)
 
-/** 新建申请对话框 */
+/** 新建 / 编辑草稿对话框；editingId 为 null 表示新建 */
 const createVisible = ref(false)
 const creating = ref(false)
+const editingId = ref(null)
 const createForm = ref({ purpose: '', requestedAmount: '' })
 
 function openCreate() {
+  editingId.value = null
   createForm.value = { purpose: '', requestedAmount: '' }
+  createVisible.value = true
+}
+
+function openEdit(row) {
+  editingId.value = row.id
+  createForm.value = {
+    purpose: row.purpose,
+    requestedAmount: String(row.requestedAmount)
+  }
   createVisible.value = true
 }
 
@@ -217,12 +238,21 @@ async function handleCreate() {
 
   creating.value = true
   try {
-    const newId = await createApplication({
-      projectId: PROJECT_ID,
-      purpose,
-      requestedAmount: Number(amount)
-    })
-    ElMessage.success(`已创建申请单 #${newId}（草稿）`)
+    if (editingId.value) {
+      // 编辑草稿：只能改用途与金额
+      await updateApplication(editingId.value, {
+        purpose,
+        requestedAmount: Number(amount)
+      })
+      ElMessage.success(`申请单 #${editingId.value} 已保存`)
+    } else {
+      const newId = await createApplication({
+        projectId: PROJECT_ID,
+        purpose,
+        requestedAmount: Number(amount)
+      })
+      ElMessage.success(`已创建申请单 #${newId}（草稿）`)
+    }
     createVisible.value = false
     await loadAll()
   } catch (e) {
