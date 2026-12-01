@@ -15,12 +15,7 @@
           style="width: 180px"
           @change="onProjectChange"
         >
-          <el-option
-            v-for="p in projects"
-            :key="p.id"
-            :label="p.name"
-            :value="p.id"
-          />
+          <el-option v-for="p in projects" :key="p.id" :label="p.name" :value="p.id" />
         </el-select>
 
         <el-tag :type="roleTagType" effect="dark" size="small">{{ roleText }}</el-tag>
@@ -41,210 +36,47 @@
       </el-card>
 
       <!-- ===== 业务视图 ===== -->
-      <template v-if="!isAdmin">
-      <!-- ===== 经费看板 ===== -->
-      <section class="cards">
-        <el-card shadow="hover" class="card">
-          <div class="card-label">总预算</div>
-          <div class="card-value primary">{{ money(project.totalBudget) }}</div>
-          <div class="card-unit">元</div>
-        </el-card>
-        <el-card shadow="hover" class="card">
-          <div class="card-label">可用</div>
-          <div class="card-value success">{{ money(project.available) }}</div>
-          <div class="card-unit">元</div>
-        </el-card>
-        <el-card shadow="hover" class="card">
-          <div class="card-label">冻结</div>
-          <div class="card-value warning">{{ money(project.frozen) }}</div>
-          <div class="card-unit">元</div>
-        </el-card>
-        <el-card shadow="hover" class="card">
-          <div class="card-label">已使用</div>
-          <div class="card-value info">{{ money(project.used) }}</div>
-          <div class="card-unit">元</div>
-        </el-card>
-      </section>
+      <template v-else>
+        <FundCards :project="project" :sum-of-three="sumOfThree" :balanced="balanced" />
 
-      <!-- 守恒校验：答辩时可直接指这一行 -->
-      <el-alert
-        v-if="project.id"
-        :type="balanced ? 'success' : 'error'"
-        :closable="false"
-        show-icon
-        class="balance-tip"
-      >
-        可用 {{ money(project.available) }} + 冻结 {{ money(project.frozen) }} + 已用
-        {{ money(project.used) }} =
-        <b>{{ money(sumOfThree) }}</b>
-        ，总预算 {{ money(project.totalBudget) }}
-        <b>{{ balanced ? '✔ 守恒成立' : '✘ 金额异常' }}</b>
-      </el-alert>
+        <ApplicationTable
+          :applications="applications"
+          :loading="loading"
+          :current-user="user"
+          @create="openCreate"
+          @refresh="loadAll"
+          @edit="openEdit"
+          @submit="doSubmit"
+          @approve="doApprove"
+          @reject="doReject"
+          @settle="doSettle"
+          @cancel="doCancel"
+        />
 
-      <!-- ===== 申请列表 ===== -->
-      <el-card class="table-card">
-        <template #header>
-          <div class="table-header">
-            <span>申请列表</span>
-            <div>
-              <el-button type="primary" size="small" @click="openCreate">新建申请</el-button>
-              <el-button size="small" @click="loadAll">刷新</el-button>
-            </div>
-          </div>
-        </template>
-
-        <el-table :data="applications" v-loading="loading" stripe style="width: 100%">
-          <el-table-column prop="id" label="单号" width="70" />
-          <el-table-column prop="purpose" label="用途" min-width="140" show-overflow-tooltip />
-          <el-table-column label="申请额" width="110" align="right">
-            <template #default="{ row }">{{ money(row.requestedAmount) }}</template>
-          </el-table-column>
-          <el-table-column label="批准额" width="110" align="right">
-            <template #default="{ row }">{{ moneyOrDash(row.approvedAmount) }}</template>
-          </el-table-column>
-          <el-table-column label="结算额" width="110" align="right">
-            <template #default="{ row }">{{ moneyOrDash(row.settledAmount) }}</template>
-          </el-table-column>
-
-          <el-table-column label="状态" width="100">
-            <template #default="{ row }">
-              <el-tag :type="statusType(row.status)" size="small">
-                {{ statusText(row.status) }}
-              </el-tag>
-            </template>
-          </el-table-column>
-
-          <el-table-column label="操作" min-width="280">
-            <template #default="{ row }">
-              <el-button
-                v-if="canSubmit(row)"
-                size="small"
-                @click="openEdit(row)"
-              >编辑</el-button>
-
-              <el-button
-                v-if="canSubmit(row)"
-                size="small"
-                type="primary"
-                @click="doSubmit(row)"
-              >提交</el-button>
-
-              <el-button
-                v-if="canApprove(row)"
-                size="small"
-                type="success"
-                @click="doApprove(row)"
-              >批准</el-button>
-
-              <el-button
-                v-if="canApprove(row)"
-                size="small"
-                type="danger"
-                plain
-                @click="doReject(row)"
-              >拒绝</el-button>
-
-              <el-button
-                v-if="canSettle(row)"
-                size="small"
-                type="warning"
-                @click="doSettle(row)"
-              >结算</el-button>
-
-              <el-button
-                v-if="canCancel(row)"
-                size="small"
-                @click="doCancel(row)"
-              >取消</el-button>
-
-              <span v-if="!hasAnyAction(row)" class="no-action">—</span>
-            </template>
-          </el-table-column>
-        </el-table>
-
-        <div v-if="!loading && applications.length === 0" class="empty">
-          暂无申请单
-        </div>
-      </el-card>
-
-      <!-- ===== 新建 / 编辑草稿对话框 ===== -->
-      <el-dialog v-model="createVisible" :title="editingId ? '编辑草稿' : '新建申请'" width="460px">
-        <el-form :model="createForm" label-width="80px">
-          <el-form-item label="用途">
-            <el-input
-              v-model="createForm.purpose"
-              placeholder="例如：采购传感器"
-              maxlength="200"
-              show-word-limit
-            />
-          </el-form-item>
-          <el-form-item label="申请金额">
-            <el-input v-model="createForm.requestedAmount" placeholder="例如：120.00">
-              <template #append>元</template>
-            </el-input>
-          </el-form-item>
-        </el-form>
-        <p class="dialog-tip">
-          草稿<strong>不占用经费</strong>；点"提交"后才从可用转入冻结。
-          <span v-if="editingId">提交后就不能再改用途和金额了。</span>
+        <p class="footnote">
+          * 页面上的按钮是否显示，只影响操作体验；真正的权限校验在后端 Service 中。
+          即使手动调用接口，越权操作也会被拒绝并返回 403。
         </p>
-        <template #footer>
-          <el-button @click="createVisible = false">取消</el-button>
-          <el-button type="primary" :loading="creating" @click="handleCreate">
-            {{ editingId ? '保存' : '创建' }}
-          </el-button>
-        </template>
-      </el-dialog>
-
-      <!-- 提示：前端按钮只是"显示与否"，真正的权限在后端 -->
-      <p class="footnote">
-        * 页面上的按钮是否显示，只影响操作体验；真正的权限校验在后端 Service 中。
-        即使手动调用接口，越权操作也会被拒绝并返回 403。
-      </p>
       </template>
 
-      <!-- ===== 管理员：新建账号对话框 ===== -->
-      <el-dialog v-model="memberVisible" title="新建账号" width="480px">
-        <el-form :model="memberForm" label-width="90px">
-          <el-form-item label="用户名">
-            <el-input v-model="memberForm.username" placeholder="字母开头，3~20 位" />
-          </el-form-item>
-          <el-form-item label="姓名">
-            <el-input v-model="memberForm.displayName" placeholder="例如：张三" />
-          </el-form-item>
-          <el-form-item label="初始密码">
-            <el-input v-model="memberForm.password" placeholder="至少 6 位" show-password />
-          </el-form-item>
-          <el-form-item label="角色">
-            <el-select v-model="memberForm.role" style="width: 100%">
-              <el-option label="成员（MEMBER）" value="MEMBER" />
-              <el-option label="老师（TEACHER）" value="TEACHER" />
-              <el-option label="财务（FINANCE）" value="FINANCE" />
-              <el-option label="管理员（ADMIN）" value="ADMIN" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="加入项目">
-            <el-select v-model="memberForm.projectId" style="width: 100%">
-              <el-option
-                v-for="p in projects"
-                :key="p.id"
-                :label="p.name"
-                :value="p.id"
-              />
-            </el-select>
-          </el-form-item>
-        </el-form>
-        <p class="dialog-tip">
-          新账号会同时加入所选项目，否则登录后看不到任何数据。
-          密码以 BCrypt 哈希存入数据库，不会保存明文。
-        </p>
-        <template #footer>
-          <el-button @click="memberVisible = false">取消</el-button>
-          <el-button type="primary" :loading="memberCreating" @click="handleCreateMember">
-            创建
-          </el-button>
-        </template>
-      </el-dialog>
+      <!-- ===== 新建 / 编辑草稿 ===== -->
+      <ApplicationFormDialog
+        v-model="createVisible"
+        :editing-id="editingId"
+        :initial-purpose="createForm.purpose"
+        :initial-amount="createForm.requestedAmount"
+        :submitting="creating"
+        @submit="handleCreate"
+      />
+
+      <!-- ===== 管理员：新建账号 ===== -->
+      <CreateMemberDialog
+        v-model="memberVisible"
+        :projects="projects"
+        :default-project-id="currentProjectId"
+        :submitting="memberCreating"
+        @submit="handleCreateMember"
+      />
     </main>
   </div>
 </template>
@@ -268,8 +100,14 @@ import {
   settleApplication
 } from '../api/application'
 
+import FundCards from '../components/FundCards.vue'
+import ApplicationTable from '../components/ApplicationTable.vue'
+import ApplicationFormDialog from '../components/ApplicationFormDialog.vue'
+import CreateMemberDialog from '../components/CreateMemberDialog.vue'
+
 const router = useRouter()
 
+// ===== 基本状态 =====
 const user = ref(JSON.parse(localStorage.getItem('loginUser') || 'null'))
 const project = ref({})
 const applications = ref([])
@@ -279,112 +117,28 @@ const loading = ref(false)
 const projects = ref([])
 const currentProjectId = ref(null)
 
-/** 管理员建账号 */
-const memberVisible = ref(false)
-const memberCreating = ref(false)
-const memberForm = ref({
-  username: '',
-  displayName: '',
-  password: '',
-  role: 'MEMBER',
-  projectId: null
-})
-
-/** 新建 / 编辑草稿对话框；editingId 为 null 表示新建 */
+// ===== 弹窗状态 =====
 const createVisible = ref(false)
 const creating = ref(false)
 const editingId = ref(null)
 const createForm = ref({ purpose: '', requestedAmount: '' })
 
-function openCreate() {
-  editingId.value = null
-  createForm.value = { purpose: '', requestedAmount: '' }
-  createVisible.value = true
-}
+const memberVisible = ref(false)
+const memberCreating = ref(false)
 
-function openEdit(row) {
-  editingId.value = row.id
-  createForm.value = {
-    purpose: row.purpose,
-    requestedAmount: String(row.requestedAmount)
-  }
-  createVisible.value = true
-}
-
-async function handleCreate() {
-  const purpose = createForm.value.purpose?.trim()
-  const amount = createForm.value.requestedAmount
-
-  if (!purpose) {
-    ElMessage.warning('请填写用途')
-    return
-  }
-  if (!/^\d+(\.\d{1,2})?$/.test(amount) || Number(amount) <= 0) {
-    ElMessage.warning('请填写大于 0 的金额，最多两位小数')
-    return
-  }
-
-  creating.value = true
-  try {
-    if (editingId.value) {
-      // 编辑草稿：只能改用途与金额
-      await updateApplication(editingId.value, {
-        purpose,
-        requestedAmount: Number(amount)
-      })
-      ElMessage.success(`申请单 #${editingId.value} 已保存`)
-    } else {
-      const newId = await createApplication({
-        projectId: currentProjectId.value,
-        purpose,
-        requestedAmount: Number(amount)
-      })
-      ElMessage.success(`已创建申请单 #${newId}（草稿）`)
-    }
-    createVisible.value = false
-    await loadAll()
-  } catch (e) {
-    // 错误提示由拦截器统一处理
-  } finally {
-    creating.value = false
-  }
-}
-
-// ===== 金额与状态显示 =====
-
-/** 金额格式化：null 显示破折号，0 显示 0.00 —— 两者业务含义不同 */
-const money = (v) => (v == null ? '—' : Number(v).toFixed(2))
-const moneyOrDash = (v) => (v == null ? '—' : Number(v).toFixed(2))
-
-const STATUS_TEXT = {
-  DRAFT: '草稿',
-  PENDING_L1: '待审批',
-  APPROVED: '已批准',
-  REJECTED: '已拒绝',
-  CANCELED: '已取消',
-  SETTLED: '已结算'
-}
-const STATUS_TYPE = {
-  DRAFT: 'info',
-  PENDING_L1: 'warning',
-  APPROVED: 'primary',
-  REJECTED: 'danger',
-  CANCELED: 'info',
-  SETTLED: 'success'
-}
-const statusText = (s) => STATUS_TEXT[s] || s
-const statusType = (s) => STATUS_TYPE[s] || 'info'
-
+// ===== 角色显示 =====
 const ROLE_TEXT = {
   MEMBER: '成员',
   TEACHER: '老师',
   FINANCE: '财务',
   ADMIN: '管理员'
 }
-const roleText = computed(() => ROLE_TEXT[user.value?.role] || user.value?.role)
+const role = computed(() => user.value?.role)
+const isAdmin = computed(() => role.value === 'ADMIN')
+const roleText = computed(() => ROLE_TEXT[role.value] || role.value)
 const roleTagType = computed(() => {
   const map = { MEMBER: 'primary', TEACHER: 'success', FINANCE: 'warning', ADMIN: 'danger' }
-  return map[user.value?.role] || 'info'
+  return map[role.value] || 'info'
 })
 
 // ===== 守恒校验 =====
@@ -399,72 +153,6 @@ const balanced = computed(
     project.value.totalBudget != null &&
     Math.abs(sumOfThree.value - Number(project.value.totalBudget)) < 0.005
 )
-
-// ===== 按钮可见性（前端体验层，后端才是真权限）=====
-
-const isSelf = (row) => row.applicantId === user.value?.id
-const role = computed(() => user.value?.role)
-const isAdmin = computed(() => role.value === 'ADMIN')
-
-// ===== 管理员：建账号 =====
-
-function openCreateMember() {
-  memberForm.value = {
-    username: '',
-    displayName: '',
-    password: '',
-    role: 'MEMBER',
-    projectId: currentProjectId.value ?? projects.value[0]?.id ?? null
-  }
-  memberVisible.value = true
-}
-
-async function handleCreateMember() {
-  const f = memberForm.value
-  if (!f.username?.trim()) {
-    ElMessage.warning('请填写用户名')
-    return
-  }
-  if (!f.displayName?.trim()) {
-    ElMessage.warning('请填写姓名')
-    return
-  }
-  if (!f.password || f.password.length < 6) {
-    ElMessage.warning('密码至少 6 位')
-    return
-  }
-  if (!f.projectId) {
-    ElMessage.warning('请选择要加入的项目')
-    return
-  }
-
-  memberCreating.value = true
-  try {
-    const newId = await createMember({
-      username: f.username.trim(),
-      displayName: f.displayName.trim(),
-      password: f.password,
-      role: f.role,
-      projectId: f.projectId
-    })
-    ElMessage.success(`已创建账号 #${newId}，可以用 ${f.username} 登录了`)
-    memberVisible.value = false
-  } catch (e) {
-    // 错误提示由拦截器统一处理
-  } finally {
-    memberCreating.value = false
-  }
-}
-
-const canSubmit = (row) => row.status === 'DRAFT' && isSelf(row)
-const canCancel = (row) =>
-  isSelf(row) && (row.status === 'PENDING_L1' || row.status === 'APPROVED')
-const canApprove = (row) =>
-  role.value === 'TEACHER' && row.status === 'PENDING_L1' && !isSelf(row)
-const canSettle = (row) => role.value === 'FINANCE' && row.status === 'APPROVED'
-
-const hasAnyAction = (row) =>
-  canSubmit(row) || canApprove(row) || canSettle(row) || canCancel(row)
 
 // ===== 数据加载 =====
 
@@ -486,30 +174,88 @@ async function loadApplications() {
 }
 
 /**
- * 管理员不请求业务数据（他不在项目里，请求会被 403），
- * 只加载项目列表，供建账号时选择项目。
+ * 管理员不请求业务数据（他不在项目里，请求会 403），只加载项目列表。
  */
 async function loadAll() {
   loading.value = true
   try {
-    if (isAdmin.value) {
-      await loadProjects()
-      return
-    }
     await loadProjects()
+    if (isAdmin.value) return
     await Promise.all([loadProject(), loadApplications()])
   } finally {
     loading.value = false
   }
 }
 
-/** 切换项目后重新加载该项目的经费与申请 */
 async function onProjectChange() {
   applications.value = []
   await loadAll()
 }
 
-// ===== 五个操作 =====
+// ===== 新建 / 编辑草稿 =====
+
+function openCreate() {
+  editingId.value = null
+  createForm.value = { purpose: '', requestedAmount: '' }
+  createVisible.value = true
+}
+
+function openEdit(row) {
+  editingId.value = row.id
+  createForm.value = {
+    purpose: row.purpose,
+    requestedAmount: String(row.requestedAmount)
+  }
+  createVisible.value = true
+}
+
+async function handleCreate({ purpose, requestedAmount }) {
+  creating.value = true
+  try {
+    if (editingId.value) {
+      await updateApplication(editingId.value, { purpose, requestedAmount })
+      ElMessage.success(`申请单 #${editingId.value} 已保存`)
+    } else {
+      const newId = await createApplication({
+        projectId: currentProjectId.value,
+        purpose,
+        requestedAmount
+      })
+      ElMessage.success(`已创建申请单 #${newId}（草稿）`)
+    }
+    createVisible.value = false
+    await loadAll()
+  } catch (e) {
+    // 错误提示由 request.js 的拦截器统一处理
+  } finally {
+    creating.value = false
+  }
+}
+
+// ===== 管理员建账号 =====
+
+function openCreateMember() {
+  memberVisible.value = true
+}
+
+async function handleCreateMember(payload) {
+  memberCreating.value = true
+  try {
+    const newId = await createMember(payload)
+    ElMessage.success(`已创建账号 #${newId}，可以用 ${payload.username} 登录了`)
+    memberVisible.value = false
+  } catch (e) {
+    // 错误提示由拦截器统一处理
+  } finally {
+    memberCreating.value = false
+  }
+}
+
+// ===== 五个业务操作 =====
+
+function money(v) {
+  return v == null ? '—' : Number(v).toFixed(2)
+}
 
 async function doSubmit(row) {
   try {
@@ -617,7 +363,6 @@ onMounted(loadAll)
   background: #f5f7fa;
 }
 
-/* 顶栏 */
 .topbar {
   height: 56px;
   padding: 0 24px;
@@ -656,78 +401,21 @@ onMounted(loadAll)
   padding: 20px 24px 40px;
 }
 
-/* 经费卡片 */
-.cards {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 16px;
+.admin-card {
+  margin-top: 8px;
 }
-@media (max-width: 900px) {
-  .cards {
-    grid-template-columns: repeat(2, 1fr);
-  }
+.admin-title {
+  margin: 0 0 8px;
+  font-size: 16px;
+  color: #303133;
 }
-.card {
-  text-align: center;
-}
-.card-label {
+.admin-tip {
+  margin: 0 0 16px;
   font-size: 13px;
-  color: #909399;
-  margin-bottom: 8px;
-}
-.card-value {
-  font-size: 26px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.card-value.primary {
-  color: #409eff;
-}
-.card-value.success {
-  color: #67c23a;
-}
-.card-value.warning {
-  color: #e6a23c;
-}
-.card-value.info {
-  color: #909399;
-}
-.card-unit {
-  font-size: 12px;
-  color: #c0c4cc;
-  margin-top: 4px;
-}
-
-.balance-tip {
-  margin-top: 16px;
-}
-
-.table-card {
-  margin-top: 16px;
-}
-.table-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.no-action {
-  color: #c0c4cc;
-}
-.empty {
-  padding: 24px;
-  text-align: center;
-  color: #909399;
-  font-size: 13px;
-}
-.dialog-tip {
-  margin: 0;
-  padding: 8px 12px;
-  background: #f4f4f5;
-  border-radius: 4px;
-  font-size: 12px;
-  line-height: 1.7;
+  line-height: 1.8;
   color: #606266;
 }
+
 .footnote {
   margin-top: 16px;
   font-size: 12px;
