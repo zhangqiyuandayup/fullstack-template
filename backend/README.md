@@ -48,14 +48,19 @@ backend/
 │   │   ├── Member.java
 │   │   ├── MemberController.java
 │   │   └── MemberMapper.java
-│   └── application/                   申请单（核心）
+│   ├── application/                   申请单（核心）
 │       ├── ApplicationStatus.java     六状态枚举
 │       ├── FundApplication.java       申请单实体
-│       ├── CreateApplicationRequest.java
+│       ├── CreateApplicationRequest.java   新建草稿请求体
+│       ├── UpdateDraftRequest.java    修改草稿请求体
 │       ├── ApplicationMapper.java
 │       ├── OperationLogMapper.java
 │       ├── ApplicationService.java    五个业务操作 + 权限校验
 │       └── ApplicationController.java
+│   └── admin/                         管理员基础配置
+│       ├── AdminService.java          建账号 + 加入项目（同一事务）
+│       ├── AdminController.java       POST /api/admin/members
+│       └── CreateMemberRequest.java
 └── src/main/resources/
     ├── application.properties         已提交（密码用占位符）
     └── application-local.properties   本地真实密码，不提交
@@ -172,9 +177,10 @@ Started CampusErpApplication in X.XXX seconds
 
 | 方法 | 路径 | 说明 | 谁可以 |
 |---|---|---|---|
-| GET | `/api/applications?projectId=1` | 某项目下的申请列表 | 登录用户 |
-| GET | `/api/applications/{id}` | 申请详情 | 登录用户 |
+| GET | `/api/applications?projectId=1` | 某项目下的申请列表 | 项目内成员；成员只见自己的，老师与财务见全项目 |
+| GET | `/api/applications/{id}` | 申请详情 | 本人，或项目内的 TEACHER / FINANCE |
 | POST | `/api/applications` | 新建草稿，Body：`{"projectId":1,"purpose":"买硬盘","requestedAmount":120.00}` | 项目成员 |
+| PUT | `/api/applications/{id}` | 修改草稿，Body：`{"purpose":"买硬盘（改）","requestedAmount":150.00}` | 申请人本人，且状态必须是草稿 |
 | POST | `/api/applications/{id}/submit` | 提交（冻结经费） | 申请人本人 |
 | POST | `/api/applications/{id}/approve?approvedAmount=100` | 批准（可减额） | 项目内 TEACHER，且不能审批本人申请 |
 | POST | `/api/applications/{id}/reject?reason=不需要` | 拒绝 | 同上 |
@@ -182,6 +188,21 @@ Started CampusErpApplication in X.XXX seconds
 | POST | `/api/applications/{id}/settle?actualAmount=90` | 结算 | 项目内 FINANCE |
 
 **操作人不从请求参数传入**，一律取自登录会话。前端无法冒充他人身份。
+
+修改草稿的 UPDATE 语句把 `status = 'DRAFT'` 写在 `WHERE` 里，
+避免“判断状态是草稿”与“实际更新”之间状态被并发改变。
+
+### 管理员
+
+| 方法 | 路径 | 说明 | 谁可以 |
+|---|---|---|---|
+| POST | `/api/admin/members` | 建账号并加入项目，Body：`{"username":"zhangsan","displayName":"张三","password":"abc123","role":"MEMBER","projectId":1}` | 仅 ADMIN |
+
+建账号与加入项目在同一事务内完成，避免建出“登录后看不到任何数据”的账号。
+密码由 Service 用 BCrypt 编码后入库。
+
+管理员是**系统级**角色：可为任意项目建账号，但他不在任何项目中，
+因此调用查看、审批、结算类接口都会返回 403，对应需求「不自动拥有业务查看、审批或结算权限」。
 
 ## 请求示例
 
